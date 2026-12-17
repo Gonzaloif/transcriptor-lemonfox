@@ -18,6 +18,7 @@ import glossary
 import jobs  # noqa: F401  (registra los manejadores de la cola)
 import lemonfox
 import store
+import textproc
 import worker
 
 APP_DIR = Path(__file__).parent.resolve()
@@ -86,6 +87,7 @@ def status():
     return jsonify({
         "ready": bool(lemonfox.api_key()),
         "access_required": access.access_required(),
+        "features": {"claude": textproc.available()},
     })
 
 
@@ -167,6 +169,7 @@ def job_payload(job):
         "kind": job.get("kind"),
         "filename": job.get("filename"),
         "seconds": job.get("seconds") or 0,
+        "note": job.get("note"),
     }
     if job["status"] == "queued":
         data["stage"] = "queued"
@@ -183,6 +186,30 @@ def get_job(job_id):
     if not job or job["code_label"] != g.access["label"]:
         return jsonify({"error": "Trabajo no encontrado."}), 404
     return jsonify(job_payload(job))
+
+
+@app.route("/api/process", methods=["POST"])
+@require_access
+def process_text():
+    if not textproc.available():
+        return jsonify({"error": "Esta función no está activada en el servidor."}), 503
+    data = request.get_json(silent=True) or {}
+    action = data.get("action")
+    text = (data.get("text") or "").strip()
+    if action not in textproc.ACTIONS:
+        return jsonify({"error": "Acción no válida."}), 400
+    if not text:
+        return jsonify({"error": "No hay texto para procesar."}), 400
+    if len(text) > textproc.MAX_INPUT_CHARS:
+        return jsonify({"error": "El texto es demasiado largo para procesarlo."}), 400
+    try:
+        access.check_not_exhausted(g.access)
+    except access.LimitReached as e:
+        return _limit_response(e)
+    job_id = uuid.uuid4().hex
+    store.create_job(job_id, g.access["label"], "texto", None, {"action": action, "text": text})
+    worker.notify()
+    return jsonify({"job_id": job_id})
 
 
 @app.errorhandler(413)

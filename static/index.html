@@ -113,6 +113,13 @@ pre::-webkit-scrollbar{width:6px}pre::-webkit-scrollbar-track{background:transpa
 .access-error{color:var(--danger);font-size:13px;margin-top:10px;min-height:18px}
 .usage-line{margin-top:10px;font-size:12px;color:var(--text-faint);text-align:center}
 .usage-line a{color:var(--text-dim);cursor:pointer;text-decoration:underline}
+.ver-tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px}
+.ver-tab{padding:5px 11px;font-size:12px;font-family:var(--font-display);font-weight:600;border:1px solid rgba(51,51,51,0.12);background:transparent;border-radius:14px;color:var(--text-faint);cursor:pointer}
+.ver-tab.active{background:var(--gold-dim);color:var(--gold);border-color:rgba(51,51,51,0.25)}
+.ai-row{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px dashed rgba(51,51,51,0.12)}
+.ai-row .hint{width:100%;font-size:11px;color:var(--text-faint);font-style:italic}
+.ver-note{font-size:12px;color:var(--text-dim);font-style:italic;margin-top:6px}
+.rc-actions{flex-wrap:wrap}
 @media(max-width:500px){.app{padding:32px 18px}.header h1{font-size:22px}.options-row{flex-direction:column;gap:12px}.btn-row{flex-direction:column}}
 </style>
 </head>
@@ -216,7 +223,7 @@ function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g
 function showToast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2200)}
 function fmtDate(ts){const d=new Date(ts);const day=String(d.getDate()).padStart(2,'0');const mon=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][d.getMonth()];return day+' '+mon+' '+d.getFullYear()+' · '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
 function getHistory(){try{return JSON.parse(localStorage.getItem('tfx_history')||'[]')}catch(e){return[]}}
-function saveToHistory(fn,tx,la,sp){const h=getHistory();h.unshift({id:Date.now()+'_'+Math.random().toString(36).slice(2,8),filename:fn,transcript:tx,language:la,speakers:sp,date:Date.now()});if(h.length>100)h.length=100;localStorage.setItem('tfx_history',JSON.stringify(h));updateBadge()}
+function saveToHistory(fn,tx,la,sp){const h=getHistory();const id=Date.now()+'_'+Math.random().toString(36).slice(2,8);h.unshift({id:id,filename:fn,transcript:tx,language:la,speakers:sp,date:Date.now(),versions:{}});if(h.length>100)h.length=100;localStorage.setItem('tfx_history',JSON.stringify(h));updateBadge();return id}
 function deleteFromHistory(id){const h=getHistory().filter(x=>x.id!==id);localStorage.setItem('tfx_history',JSON.stringify(h));updateBadge();renderHistory()}
 function clearHistory(){if(!confirm('¿Borrar todo el historial?'))return;localStorage.removeItem('tfx_history');updateBadge();renderHistory();showToast('Historial borrado')}
 function updateBadge(){const c=getHistory().length;const b=document.getElementById('history-badge');if(c>0){b.textContent=c;b.style.display='inline-flex'}else{b.style.display='none'}}
@@ -224,7 +231,7 @@ function switchNav(tab){state.currentNav=tab;document.getElementById('nav-transc
 function switchSource(src){state.source=src;document.getElementById('src-file').classList.toggle('active',src==='file');document.getElementById('src-youtube').classList.toggle('active',src==='youtube');document.getElementById('source-file').style.display=src==='file'?'':'none';document.getElementById('source-youtube').style.display=src==='youtube'?'':'none'}
 function authHeaders(h){h=h||{};if(state.code)h['X-Access-Code']=state.code;return h}
 function showView(v){document.getElementById('view-access').style.display=v==='access'?'':'none';document.getElementById('view-main').style.display=v==='main'?'':'none'}
-function fmtHours(h){if(h==null)return'';if(h<1)return Math.round(h*60)+' min';return(Math.round(h*10)/10).toString().replace('.',',')+' h'}
+function fmtHours(h){if(h==null)return'';if(h>0&&h<1/60)return'menos de 1 min';if(h<1)return Math.round(h*60)+' min';return(Math.round(h*10)/10).toString().replace('.',',')+' h'}
 function renderUsage(){const el=document.getElementById('usage-line');const a=state.access;if(!a||!state.accessRequired){el.innerHTML='';return}let t='Código: '+esc(a.label);if(a.limit_hours)t+=' · usado este mes: '+fmtHours(a.used_hours)+' de '+fmtHours(a.limit_hours);t+=' · <a onclick="forgetCode()">cambiar código</a>';el.innerHTML=t}
 async function refreshUsage(){if(!state.accessRequired)return;try{const r=await fetch('/api/usage',{headers:authHeaders()});if(r.ok){state.access=await r.json();renderUsage()}}catch(e){}}
 function needCode(msg){state.access=null;showView('access');document.getElementById('access-error').textContent=msg||'';setTimeout(()=>document.getElementById('access-code').focus(),50)}
@@ -232,14 +239,14 @@ function forgetCode(){localStorage.removeItem('tfx_code');state.code='';needCode
 async function submitCode(){const v=document.getElementById('access-code').value.trim();if(!v)return;const btn=document.getElementById('access-btn');btn.disabled=true;document.getElementById('access-error').textContent='';try{const r=await fetch('/api/access',{method:'POST',headers:{'X-Access-Code':v}});const d=await r.json();if(r.ok){state.code=v;localStorage.setItem('tfx_code',v);state.access=d;document.getElementById('access-code').value='';showView('main');renderUsage();render()}else{document.getElementById('access-error').textContent=d.error||'Código no válido.'}}catch(e){document.getElementById('access-error').textContent='No se pudo conectar con el servidor.'}btn.disabled=false}
 async function checkStatus(){let st=null;try{const r=await fetch('/api/status');st=await r.json();state.ready=st.ready}catch(e){state.ready=false}
 document.getElementById('status-banner').innerHTML=state.ready?'':'<div class="error-banner">El servicio no está disponible en este momento.</div>';
-state.accessRequired=!!(st&&st.access_required);
+state.accessRequired=!!(st&&st.access_required);state.features=(st&&st.features)||{};
 if(!state.accessRequired){showView('main');return}
 if(!state.code){needCode('');return}
 try{const r=await fetch('/api/access',{method:'POST',headers:authHeaders()});if(r.status===401){localStorage.removeItem('tfx_code');state.code='';needCode('El código guardado ya no es válido. Escribe el nuevo.');return}if(r.ok){state.access=await r.json()}}catch(e){}
 showView('main');renderUsage()}
 function addFiles(fl){let a=0;for(const f of fl){const e='.'+f.name.split('.').pop().toLowerCase();if(!VALID_EXTS.includes(e)&&!/^(audio|video)\//.test(f.type||''))continue;if(state.queue.find(q=>q.file.name===f.name&&q.file.size===f.size))continue;state.queue.push({id:nextId++,file:f,status:'pending',progress:0,transcript:'',errorMsg:''});a++}if(a)render()}
 function removeItem(id){state.queue=state.queue.filter(q=>q.id!==id);if(!state.queue.length)state.globalStatus='idle';render()}
-async function startQueue(){if(!state.ready||!state.queue.length)return;state.globalStatus='running';render();const lang=document.getElementById('language').value,spk=document.getElementById('speaker-labels').checked;for(const item of state.queue){if(item.status==='done'||item.status==='error')continue;item.status='uploading';item.progress=0;render();try{item.transcript=await transcribeOne(item,lang,spk);item.status='done';saveToHistory(item.file.name,item.transcript,lang,spk)}catch(e){item.errorMsg=e.message;item.status='error';if(e.needCode){item.status='pending';item.errorMsg='';state.globalStatus='idle';needCode(e.message);render();return}}render()}state.globalStatus='done';render();refreshUsage()}
+async function startQueue(){if(!state.ready||!state.queue.length)return;state.globalStatus='running';render();const lang=document.getElementById('language').value,spk=document.getElementById('speaker-labels').checked;for(const item of state.queue){if(item.status==='done'||item.status==='error')continue;item.status='uploading';item.progress=0;render();try{item.transcript=await transcribeOne(item,lang,spk);item.status='done';item.historyId=saveToHistory(item.file.name,item.transcript,lang,spk)}catch(e){item.errorMsg=e.message;item.status='error';if(e.needCode){item.status='pending';item.errorMsg='';state.globalStatus='idle';needCode(e.message);render();return}}render()}state.globalStatus='done';render();refreshUsage()}
 function apiError(d,status){const e=new Error((d&&d.error)||('Error HTTP '+status));if(status===401||(d&&d.need_code))e.needCode=true;return e}
 function pollJob(jobId,item,resolve,reject,attempts){
   attempts=attempts||0;
@@ -268,8 +275,24 @@ function cpOne(id){const item=state.queue.find(q=>q.id===id);if(item)navigator.c
 function cpAll(){const txt=state.queue.filter(q=>q.status==='done'&&q.transcript).map(q=>'── '+q.file.name+' ──\n'+q.transcript).join('\n\n');navigator.clipboard.writeText(txt).then(()=>showToast('Todo copiado'))}
 function resetAll(){state.queue=[];state.globalStatus='idle';expandedCards.clear();render()}
 function toggleCard(id){expandedCards.has(id)?expandedCards.delete(id):expandedCards.add(id);render()}
-function dlHistory(id){const item=getHistory().find(h=>h.id===id);if(!item)return;const blob=new Blob([item.transcript],{type:'text/plain;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=item.filename.replace(/\.[^.]+$/,'')+'.txt';a.click();URL.revokeObjectURL(url)}
-function cpHistory(id){const item=getHistory().find(h=>h.id===id);if(item)navigator.clipboard.writeText(item.transcript).then(()=>showToast('Copiado'))}
+const VERSIONS=[['original','Original'],['parrafos','En párrafos'],['resumen','Resumen'],['whatsapp','WhatsApp']];
+const ACTION_LABELS={parrafos:'Ordenar en párrafos',resumen:'Resumen',whatsapp:'Puntos para WhatsApp'};
+const SUFFIX={original:'',parrafos:' (párrafos)',resumen:' (resumen)',whatsapp:' (WhatsApp)'};
+let viewSel={},busy={};
+function updateHistoryItem(id,fn){const h=getHistory();const it=h.find(x=>x.id===id);if(!it)return;fn(it);localStorage.setItem('tfx_history',JSON.stringify(h))}
+function curVersion(it){const v=viewSel[it.id]||'original';return(v!=='original'&&it.versions&&it.versions[v])?v:'original'}
+function versionText(it,v){return v==='original'?it.transcript:((it.versions||{})[v]||it.transcript)}
+function dlHistory(id){const item=getHistory().find(h=>h.id===id);if(!item)return;const v=curVersion(item);const blob=new Blob([versionText(item,v)],{type:'text/plain;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=item.filename.replace(/\.[^.]+$/,'')+SUFFIX[v]+'.txt';a.click();URL.revokeObjectURL(url)}
+function cpHistory(id){const item=getHistory().find(h=>h.id===id);if(item)navigator.clipboard.writeText(versionText(item,curVersion(item))).then(()=>showToast('Copiado'))}
+function selVersion(id,v){viewSel[id]=v;rerenderAll()}
+function rerenderAll(){render();if(state.currentNav==='history')renderHistory()}
+function waitJob(jobId,onUpdate){return new Promise((resolve,reject)=>{let n=0;const tick=()=>{fetch('/api/job/'+jobId,{headers:authHeaders()}).then(r=>r.json().then(d=>({r,d}))).then(({r,d})=>{if(r.status===401){reject(apiError(d,401));return}if(!r.ok){reject(new Error(d.error||'Error'));return}if(d.status==='done'){resolve(d);return}if(d.status==='error'||d.status==='expired'){reject(new Error(d.error||'Error'));return}if(onUpdate)onUpdate(d);setTimeout(tick,2500)}).catch(()=>{if(++n<60)setTimeout(tick,5000);else reject(new Error('Error de conexión'))})};tick()})}
+async function runAction(id,action){const it=getHistory().find(x=>x.id===id);if(!it||busy[id+action])return;busy[id+action]='Enviando…';rerenderAll();try{const r=await fetch('/api/process',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({action:action,text:it.transcript})});const d=await r.json();if(!r.ok)throw apiError(d,r.status);const res=await waitJob(d.job_id,u=>{busy[id+action]=u.stage==='queued'?'En cola…':(u.parts>1?('Procesando '+u.part+' de '+u.parts+'…'):'Procesando…');rerenderAll()});updateHistoryItem(id,x=>{x.versions=x.versions||{};x.versions[action]=res.text;x.notes=x.notes||{};x.notes[action]=res.note||''});viewSel[id]=action;refreshUsage()}catch(e){if(e.needCode){needCode(e.message)}else{showToast(e.message.length>60?'No se pudo procesar el texto':e.message);alert(e.message)}}delete busy[id+action];rerenderAll()}
+function docBody(it,actionsHtml){const v=curVersion(it);const vers=it.versions||{};let h='';const avail=VERSIONS.filter(([k])=>k==='original'||vers[k]);if(avail.length>1){h+='<div class="ver-tabs">';for(const[k,l]of avail)h+='<button class="ver-tab '+(k===v?'active':'')+'" onclick="selVersion(\''+it.id+'\',\''+k+'\')">'+l+'</button>';h+='</div>'}
+h+='<pre>'+esc(versionText(it,v))+'</pre>';const note=(it.notes||{})[v];if(note)h+='<p class="ver-note">'+esc(note)+'</p>';
+h+='<div class="rc-actions"><button class="btn-sm" onclick="cpHistory(\''+it.id+'\')">📋 Copiar</button><button class="btn-sm" onclick="dlHistory(\''+it.id+'\')">💾 Descargar .txt</button>'+(actionsHtml||'')+'</div>';
+if(state.features&&state.features.claude){h+='<div class="ai-row">';for(const a of['parrafos','resumen','whatsapp']){const b=busy[it.id+a];if(b)h+='<button class="btn-sm" disabled><span class="mini-spinner" style="width:10px;height:10px;vertical-align:-1px"></span> '+b+'</button>';else if(!vers[a])h+='<button class="btn-sm" onclick="runAction(\''+it.id+'\',\''+a+'\')">'+ACTION_LABELS[a]+'</button>'}h+='<span class="hint">La transcripción original siempre se conserva.</span></div>'}
+return h}
 function toggleHistory(id){expandedHistory.has(id)?expandedHistory.delete(id):expandedHistory.add(id);renderHistory()}
 function render(){
 const dz=document.getElementById('drop-zone'),dc=document.getElementById('drop-content');
@@ -283,12 +306,13 @@ else{aa.innerHTML=''}
 const ra=document.getElementById('result-area');const doneItems=state.queue.filter(q=>q.status==='done'&&q.transcript);
 if(!doneItems.length){ra.innerHTML='';return}
 let rh='<div class="results-section"><div class="results-header"><h2 class="results-title">Transcripciones</h2><div class="results-actions">';if(doneItems.length>1)rh+='<button class="btn-action" onclick="cpAll()">📋 Copiar todo</button><button class="btn-action" onclick="dlAll()">💾 Descargar todo</button>';rh+='</div></div>';
-for(const item of doneItems){const open=expandedCards.has(item.id)||doneItems.length===1;rh+='<div class="result-card"><div class="rc-header" onclick="toggleCard('+item.id+')"><span class="rc-title"><span class="rc-title-text">🎧 '+esc(item.file.name)+'</span></span><span class="rc-toggle '+(open?'open':'')+'">▼</span></div><div class="rc-body '+(open?'open':'')+'"><pre>'+esc(item.transcript)+'</pre><div class="rc-actions"><button class="btn-sm" onclick="cpOne('+item.id+')">📋 Copiar</button><button class="btn-sm" onclick="dlOne('+item.id+')">💾 Descargar .txt</button></div></div></div>'}
+const hist=getHistory();
+for(const item of doneItems){const open=expandedCards.has(item.id)||doneItems.length===1;const it=hist.find(x=>x.id===item.historyId)||{id:item.historyId||('q'+item.id),transcript:item.transcript,filename:item.file.name,versions:{}};rh+='<div class="result-card"><div class="rc-header" onclick="toggleCard('+item.id+')"><span class="rc-title"><span class="rc-title-text">🎧 '+esc(item.file.name)+'</span></span><span class="rc-toggle '+(open?'open':'')+'">▼</span></div><div class="rc-body '+(open?'open':'')+'">'+docBody(it)+'</div></div>'}
 rh+='<button class="btn-new" onclick="resetAll()">Nueva sesión</button></div>';ra.innerHTML=rh}
 function renderHistory(){const hc=document.getElementById('history-content');const history=getHistory();
 if(!history.length){hc.innerHTML='<div class="empty-state"><div class="empty-state-icon">📝</div>Aún no hay transcripciones en tu historial.<br>Se guardan automáticamente al transcribir.</div>';return}
 let h='<div class="results-section"><div class="results-header"><h2 class="results-title">Tu historial</h2><div class="results-actions"><button class="btn-action" onclick="clearHistory()" style="color:var(--danger)">🗑 Borrar todo</button></div></div>';
-for(const item of history){const open=expandedHistory.has(item.id);h+='<div class="result-card"><div class="rc-header" onclick="toggleHistory(\''+item.id+'\')"><span class="rc-title"><span class="rc-title-text">🎧 '+esc(item.filename)+'</span><span class="rc-date">'+fmtDate(item.date)+'</span></span><span class="rc-toggle '+(open?'open':'')+'">▼</span></div><div class="rc-body '+(open?'open':'')+'">'+'<pre>'+esc(item.transcript)+'</pre><div class="rc-actions"><button class="btn-sm" onclick="cpHistory(\''+item.id+'\')">📋 Copiar</button><button class="btn-sm" onclick="dlHistory(\''+item.id+'\')">💾 Descargar .txt</button><button class="btn-sm danger" onclick="deleteFromHistory(\''+item.id+'\')">🗑 Eliminar</button></div></div></div>'}
+for(const item of history){const open=expandedHistory.has(item.id);h+='<div class="result-card"><div class="rc-header" onclick="toggleHistory(\''+item.id+'\')"><span class="rc-title"><span class="rc-title-text">🎧 '+esc(item.filename)+'</span><span class="rc-date">'+fmtDate(item.date)+'</span></span><span class="rc-toggle '+(open?'open':'')+'">▼</span></div><div class="rc-body '+(open?'open':'')+'">'+docBody(item,'<button class="btn-sm danger" onclick="deleteFromHistory(\''+item.id+'\')">🗑 Eliminar</button>')+'</div></div>'}
 h+='</div>';hc.innerHTML=h}
 const dropZone=document.getElementById('drop-zone'),fileInput=document.getElementById('file-input');
 dropZone.addEventListener('click',e=>{if(!state.queue.length)fileInput.click()});

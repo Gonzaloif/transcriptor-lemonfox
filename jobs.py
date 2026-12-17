@@ -9,6 +9,7 @@ import audio
 import glossary
 import lemonfox
 import store
+import textproc
 from worker import UserError, handler
 
 log = logging.getLogger("transcriptor.jobs")
@@ -75,3 +76,23 @@ def transcribe_file(job, progress, src):
 @handler("audio")
 def transcribe_audio(job, progress):
     transcribe_file(job, progress, job["tmp_path"])
+
+
+@handler("texto")
+def process_text(job, progress):
+    params = job["params"]
+    action = params.get("action")
+    meter = textproc.Meter()
+    progress.stage("processing_text")
+    try:
+        result, note = textproc.run(action, params.get("text") or "",
+                                    meter, lambda n, m: progress.stage("processing_text", n, m))
+    except textproc.ProcessError as e:
+        raise UserError(str(e))
+    finally:
+        secs = textproc.equivalent_seconds(meter.input, meter.output)
+        if secs > 0:
+            store.add_usage(job["code_label"], secs, "texto")
+        log.info("Texto %s: %d tokens entrada, %d salida (US$%.4f)", action, meter.input, meter.output,
+                 textproc.cost_usd(meter.input, meter.output))
+    store.update_job(job["id"], status="done", stage="done", text=result, note=note, params="{}")

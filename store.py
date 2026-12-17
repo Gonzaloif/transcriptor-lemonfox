@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     tmp_path TEXT,
     text TEXT,
     error TEXT,
+    note TEXT,
     seconds REAL DEFAULT 0,
     usage_id INTEGER,
     created_at REAL NOT NULL,
