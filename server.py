@@ -325,6 +325,11 @@ def index():
     return send_from_directory(str(APP_DIR / "static"), "index.html")
 
 
+@app.route("/favicon.ico")
+def favicon():
+    return send_from_directory(str(APP_DIR / "static"), "favicon.ico", mimetype="image/x-icon")
+
+
 @app.route("/api/status", methods=["GET"])
 def status():
     return jsonify({"ready": bool(get_api_key())})

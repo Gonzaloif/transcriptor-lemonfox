@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Hoja -->
+  <path d="M40 13 C42 4 52 2 58 4 C56 11 49 16 40 13 Z" fill="#5FA83A" stroke="#3E7A22" stroke-width="1.5" stroke-linejoin="round"/>
+  <!-- Limón -->
+  <g transform="rotate(-25 32 35)">
+    <ellipse cx="4.5" cy="35" rx="4" ry="3.6" fill="#FFD43B" stroke="#D99A00" stroke-width="2"/>
+    <ellipse cx="59.5" cy="35" rx="4" ry="3.6" fill="#FFD43B" stroke="#D99A00" stroke-width="2"/>
+    <ellipse cx="32" cy="35" rx="27" ry="22" fill="#FFD43B" stroke="#D99A00" stroke-width="2"/>
+    <ellipse cx="38" cy="19" rx="9" ry="3" fill="#FFF3A8" opacity=".85"/>
+  </g>
+  <!-- Bocina -->
+  <path d="M12 31h5l8-7v22l-8-7h-5z" fill="#2B2B2B" stroke="#2B2B2B" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M29 29.5a7 7 0 0 1 0 11" fill="none" stroke="#2B2B2B" stroke-width="3" stroke-linecap="round"/>
+  <!-- Lápiz -->
+  <g transform="rotate(45 45 41)">
+    <rect x="41" y="25" width="8" height="5" rx="1.5" fill="#F07C9B" stroke="#2B2B2B" stroke-width="1.5"/>
+    <rect x="41" y="30" width="8" height="17" fill="#3A6D8F" stroke="#2B2B2B" stroke-width="1.5"/>
+    <path d="M41 47h8l-4 8z" fill="#F3D9B1" stroke="#2B2B2B" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M43.6 52.2h2.8l-1.4 2.8z" fill="#2B2B2B"/>
+  </g>
+</svg>
