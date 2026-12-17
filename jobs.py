@@ -5,11 +5,13 @@ import logging
 import os
 from pathlib import Path
 
+import access
 import audio
 import glossary
 import lemonfox
 import store
 import textproc
+import youtube
 from worker import UserError, handler
 
 log = logging.getLogger("transcriptor.jobs")
@@ -96,3 +98,76 @@ def process_text(job, progress):
         log.info("Texto %s: %d tokens entrada, %d salida (US$%.4f)", action, meter.input, meter.output,
                  textproc.cost_usd(meter.input, meter.output))
     store.update_job(job["id"], status="done", stage="done", text=result, note=note, params="{}")
+
+
+def _reserve(job, seconds):
+    try:
+        uid = access.check_and_reserve(access.entry_for_label(job["code_label"]), seconds, "transcripcion")
+    except access.LimitReached as e:
+        raise UserError(str(e))
+    store.update_job(job["id"], usage_id=uid, seconds=seconds)
+    return uid
+
+
+@handler("youtube")
+def transcribe_youtube(job, progress):
+    params = job["params"]
+    vid = params["video_id"]
+    progress.stage("downloading")
+    info, title, path, reserved = None, None, None, False
+    try:
+        if youtube.ytdlp_enabled():
+            try:
+                info = youtube.fetch_info(vid)
+                title = info.get("title")
+            except youtube.YoutubeError as e:
+                if str(e) == "live":
+                    raise UserError("No se pueden transcribir transmisiones en vivo. Espera a que termine.")
+                log.warning("yt-dlp no pudo leer %s: %s", vid, e)
+        if info and info.get("duration"):
+            _reserve(job, float(info["duration"]))  # tope revisado antes de descargar
+            reserved = True
+        store.update_job(job["id"], filename=youtube.safe_title(title) if title else None)
+
+        # Vía rápida: subtítulos publicados por el autor, en el idioma pedido.
+        if info and youtube.subtitles_enabled() and not params.get("speaker_labels"):
+            code = youtube.pick_subtitle_lang(info, params.get("language"))
+            text = youtube.download_subtitles(vid, code) if code else None
+            if text and len(text.split()) >= 5:
+                job = store.get_job(job["id"])
+                _settle_usage(job, 0)
+                store.update_job(job["id"], status="done", stage="done", text=text,
+                                 note="Texto tomado de los subtítulos que el autor publicó en el video "
+                                      "(sin costo de transcripción).")
+                return
+
+        if info:
+            try:
+                path = youtube.download_audio_ytdlp(vid)
+            except youtube.YoutubeError as e:
+                log.warning("yt-dlp no pudo descargar %s: %s", vid, e)
+        if path is None and youtube.rapidapi_key():
+            try:
+                path, t2 = youtube.download_audio_rapidapi(vid)
+                title = title or t2
+            except youtube.YoutubeError as e:
+                log.warning("RapidAPI no pudo descargar %s: %s", vid, e)
+        if path is None:
+            raise UserError(youtube.MANUAL_FALLBACK)
+
+        duration = audio.probe_duration(path)
+        if duration is None:
+            raise UserError("El audio descargado no se pudo leer.")
+        if not reserved:
+            _reserve(job, duration)
+            reserved = True
+        store.update_job(job["id"], filename=youtube.safe_title(title), seconds=duration)
+        job = store.get_job(job["id"])
+        transcribe_file(job, progress, path)
+    except UserError:
+        j = store.get_job(job["id"])
+        if reserved and j.get("usage_id") and j.get("stage") == "downloading":
+            store.delete_usage(j["usage_id"])  # falló antes de enviar a Lemonfox: no se cobra
+        raise
+    finally:
+        _unlink([path])

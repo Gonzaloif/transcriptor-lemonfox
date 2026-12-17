@@ -19,6 +19,7 @@ import jobs  # noqa: F401  (registra los manejadores de la cola)
 import lemonfox
 import store
 import textproc
+import youtube
 import worker
 
 APP_DIR = Path(__file__).parent.resolve()
@@ -87,7 +88,7 @@ def status():
     return jsonify({
         "ready": bool(lemonfox.api_key()),
         "access_required": access.access_required(),
-        "features": {"claude": textproc.available()},
+        "features": {"claude": textproc.available(), "youtube": youtube.available()},
     })
 
 
@@ -186,6 +187,32 @@ def get_job(job_id):
     if not job or job["code_label"] != g.access["label"]:
         return jsonify({"error": "Trabajo no encontrado."}), 404
     return jsonify(job_payload(job))
+
+
+@app.route("/api/transcribe-url", methods=["POST"])
+@require_access
+def transcribe_url():
+    """Enlace de YouTube: pasa por la misma cola, preparación y acceso que los archivos."""
+    if not lemonfox.api_key():
+        return jsonify({"error": "El servicio de transcripción no está configurado en el servidor."}), 503
+    data = request.get_json(silent=True) or {}
+    video_id = youtube.extract_video_id(data.get("url"))
+    if not video_id:
+        return jsonify({"error": "Ese enlace no parece ser de un video de YouTube."}), 400
+    try:
+        access.check_not_exhausted(g.access)
+    except access.LimitReached as e:
+        return _limit_response(e)
+    params = {
+        "video_id": video_id,
+        "language": data.get("language", "spanish"),
+        "speaker_labels": bool(data.get("speaker_labels")),
+        "names": (data.get("names") or "")[:glossary.MAX_NAMES_CHARS],
+    }
+    job_id = uuid.uuid4().hex
+    store.create_job(job_id, g.access["label"], "youtube", "Video de YouTube", params)
+    worker.notify()
+    return jsonify({"job_id": job_id})
 
 
 @app.route("/api/process", methods=["POST"])

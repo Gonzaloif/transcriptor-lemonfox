@@ -70,6 +70,14 @@ def resolve(code):
     return found
 
 
+def entry_for_label(label):
+    """Entrada del código según su etiqueta (para trabajos ya encolados)."""
+    for entry in parse_codes():
+        if entry["label"] == label:
+            return entry
+    return {"label": label, "code": "", "hours": None}
+
+
 def _env_hours(name):
     v = os.environ.get(name, "").strip()
     if not v:
