@@ -105,6 +105,14 @@ pre::-webkit-scrollbar{width:6px}pre::-webkit-scrollbar-track{background:transpa
 @keyframes fadeUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
 @keyframes fadeDown{from{opacity:0;transform:translateY(-12px)}to{opacity:1;transform:translateY(0)}}
 @keyframes spin{to{transform:rotate(360deg)}}
+.access-box{background:var(--surface);border:1px solid rgba(51,51,51,0.12);border-radius:var(--radius);padding:28px 24px;margin-bottom:24px}
+.access-box h2{font-size:20px;margin-bottom:6px}
+.access-box p{font-size:14px;color:var(--text-dim);line-height:1.5;margin-bottom:16px}
+.text-input{width:100%;padding:12px 14px;font-family:var(--font-display);font-size:16px;background:var(--surface);border:1px solid rgba(51,51,51,0.18);border-radius:8px;color:var(--text);outline:none}
+.text-input:focus{border-color:var(--gold)}
+.access-error{color:var(--danger);font-size:13px;margin-top:10px;min-height:18px}
+.usage-line{margin-top:10px;font-size:12px;color:var(--text-faint);text-align:center}
+.usage-line a{color:var(--text-dim);cursor:pointer;text-decoration:underline}
 @media(max-width:500px){.app{padding:32px 18px}.header h1{font-size:22px}.options-row{flex-direction:column;gap:12px}.btn-row{flex-direction:column}}
 </style>
 </head>
@@ -115,6 +123,18 @@ pre::-webkit-scrollbar{width:6px}pre::-webkit-scrollbar-track{background:transpa
     <div><h1>Transcriptor</h1><p>Audio a texto con Lemonfox AI</p></div>
   </div>
   <div id="status-banner"></div>
+  <div id="view-access" style="display:none">
+    <div class="access-box">
+      <h2>Código de acceso</h2>
+      <p>Este servicio es para la comunidad de Schoenstatt Chile. Escribe el código que te entregaron; quedará guardado en este dispositivo.</p>
+      <form onsubmit="event.preventDefault();submitCode()">
+        <input class="text-input" id="access-code" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Código">
+        <button class="btn-primary" type="submit" style="margin-top:12px" id="access-btn">Entrar</button>
+      </form>
+      <div class="access-error" id="access-error"></div>
+    </div>
+  </div>
+  <div id="view-main" style="display:none">
   <div class="nav-tabs">
     <button class="nav-tab active" id="nav-transcribe" onclick="switchNav('transcribe')">Transcribir</button>
     <button class="nav-tab" id="nav-history" onclick="switchNav('history')">Historial <span class="nav-badge" id="history-badge" style="display:none">0</span></button>
@@ -177,11 +197,13 @@ pre::-webkit-scrollbar{width:6px}pre::-webkit-scrollbar-track{background:transpa
     <div id="result-area"></div>
   </div>
   <div id="view-history" style="display:none"><div id="history-content"></div></div>
+  <p class="usage-line" id="usage-line"></p>
+  </div>
   <p class="footer">Servicio de transcripción · Schoenstatt Chile</p>
 </div>
 <div class="toast" id="toast"></div>
 <script>
-let state={ready:false,queue:[],globalStatus:'idle',currentNav:'transcribe',source:'file'};
+let state={code:localStorage.getItem('tfx_code')||'',access:null,accessRequired:false,ready:false,queue:[],globalStatus:'idle',currentNav:'transcribe',source:'file'};
 let nextId=1,expandedCards=new Set(),expandedHistory=new Set();
 const VALID_EXTS=['.m4a','.mp3','.wav','.webm','.mp4','.ogg','.flac','.aac','.mpga','.opus'];
 function fmtBytes(b){if(b<1024)return b+' B';if(b<1048576)return(b/1024).toFixed(1)+' KB';return(b/1048576).toFixed(1)+' MB'}
@@ -195,26 +217,45 @@ function clearHistory(){if(!confirm('¿Borrar todo el historial?'))return;localS
 function updateBadge(){const c=getHistory().length;const b=document.getElementById('history-badge');if(c>0){b.textContent=c;b.style.display='inline-flex'}else{b.style.display='none'}}
 function switchNav(tab){state.currentNav=tab;document.getElementById('nav-transcribe').classList.toggle('active',tab==='transcribe');document.getElementById('nav-history').classList.toggle('active',tab==='history');document.getElementById('view-transcribe').style.display=tab==='transcribe'?'':'none';document.getElementById('view-history').style.display=tab==='history'?'':'none';if(tab==='history')renderHistory()}
 function switchSource(src){state.source=src;document.getElementById('src-file').classList.toggle('active',src==='file');document.getElementById('src-youtube').classList.toggle('active',src==='youtube');document.getElementById('source-file').style.display=src==='file'?'':'none';document.getElementById('source-youtube').style.display=src==='youtube'?'':'none'}
-async function checkStatus(){try{const r=await fetch('/api/status');const d=await r.json();state.ready=d.ready}catch(e){state.ready=false}document.getElementById('status-banner').innerHTML=state.ready?'':'<div class="error-banner">El servicio no está disponible en este momento.</div>'}
+function authHeaders(h){h=h||{};if(state.code)h['X-Access-Code']=state.code;return h}
+function showView(v){document.getElementById('view-access').style.display=v==='access'?'':'none';document.getElementById('view-main').style.display=v==='main'?'':'none'}
+function fmtHours(h){if(h==null)return'';if(h<1)return Math.round(h*60)+' min';return(Math.round(h*10)/10).toString().replace('.',',')+' h'}
+function renderUsage(){const el=document.getElementById('usage-line');const a=state.access;if(!a||!state.accessRequired){el.innerHTML='';return}let t='Código: '+esc(a.label);if(a.limit_hours)t+=' · usado este mes: '+fmtHours(a.used_hours)+' de '+fmtHours(a.limit_hours);t+=' · <a onclick="forgetCode()">cambiar código</a>';el.innerHTML=t}
+async function refreshUsage(){if(!state.accessRequired)return;try{const r=await fetch('/api/usage',{headers:authHeaders()});if(r.ok){state.access=await r.json();renderUsage()}}catch(e){}}
+function needCode(msg){state.access=null;showView('access');document.getElementById('access-error').textContent=msg||'';setTimeout(()=>document.getElementById('access-code').focus(),50)}
+function forgetCode(){localStorage.removeItem('tfx_code');state.code='';needCode('')}
+async function submitCode(){const v=document.getElementById('access-code').value.trim();if(!v)return;const btn=document.getElementById('access-btn');btn.disabled=true;document.getElementById('access-error').textContent='';try{const r=await fetch('/api/access',{method:'POST',headers:{'X-Access-Code':v}});const d=await r.json();if(r.ok){state.code=v;localStorage.setItem('tfx_code',v);state.access=d;document.getElementById('access-code').value='';showView('main');renderUsage();render()}else{document.getElementById('access-error').textContent=d.error||'Código no válido.'}}catch(e){document.getElementById('access-error').textContent='No se pudo conectar con el servidor.'}btn.disabled=false}
+async function checkStatus(){let st=null;try{const r=await fetch('/api/status');st=await r.json();state.ready=st.ready}catch(e){state.ready=false}
+document.getElementById('status-banner').innerHTML=state.ready?'':'<div class="error-banner">El servicio no está disponible en este momento.</div>';
+state.accessRequired=!!(st&&st.access_required);
+if(!state.accessRequired){showView('main');return}
+if(!state.code){needCode('');return}
+try{const r=await fetch('/api/access',{method:'POST',headers:authHeaders()});if(r.status===401){localStorage.removeItem('tfx_code');state.code='';needCode('El código guardado ya no es válido. Escribe el nuevo.');return}if(r.ok){state.access=await r.json()}}catch(e){}
+showView('main');renderUsage()}
 function addFiles(fl){let a=0;for(const f of fl){const e='.'+f.name.split('.').pop().toLowerCase();if(!VALID_EXTS.includes(e))continue;if(state.queue.find(q=>q.file.name===f.name&&q.file.size===f.size))continue;state.queue.push({id:nextId++,file:f,status:'pending',progress:0,transcript:'',errorMsg:''});a++}if(a)render()}
 function removeItem(id){state.queue=state.queue.filter(q=>q.id!==id);if(!state.queue.length)state.globalStatus='idle';render()}
-async function startQueue(){if(!state.ready||!state.queue.length)return;state.globalStatus='running';render();const lang=document.getElementById('language').value,spk=document.getElementById('speaker-labels').checked;for(const item of state.queue){if(item.status==='done'||item.status==='error')continue;item.status='uploading';item.progress=0;render();try{item.transcript=await transcribeOne(item,lang,spk);item.status='done';saveToHistory(item.file.name,item.transcript,lang,spk)}catch(e){item.errorMsg=e.message;item.status='error'}render()}state.globalStatus='done';render()}
+async function startQueue(){if(!state.ready||!state.queue.length)return;state.globalStatus='running';render();const lang=document.getElementById('language').value,spk=document.getElementById('speaker-labels').checked;for(const item of state.queue){if(item.status==='done'||item.status==='error')continue;item.status='uploading';item.progress=0;render();try{item.transcript=await transcribeOne(item,lang,spk);item.status='done';saveToHistory(item.file.name,item.transcript,lang,spk)}catch(e){item.errorMsg=e.message;item.status='error';if(e.needCode){item.status='pending';item.errorMsg='';state.globalStatus='idle';needCode(e.message);render();return}}render()}state.globalStatus='done';render();refreshUsage()}
+function apiError(d,status){const e=new Error((d&&d.error)||('Error HTTP '+status));if(status===401||(d&&d.need_code))e.needCode=true;return e}
 function pollJob(jobId,item,resolve,reject,attempts){
   attempts=attempts||0;
-  if(attempts>400){reject(new Error('Timeout: el proceso tardó demasiado'));return;}
-  fetch('/api/job/'+jobId)
-    .then(r=>r.json())
-    .then(d=>{
+  if(attempts>2400){reject(new Error('El proceso tardó demasiado. Revisa más tarde en el historial.'));return;}
+  fetch('/api/job/'+jobId,{headers:authHeaders()})
+    .then(r=>r.json().then(d=>({r,d})))
+    .then(({r,d})=>{
+      if(!r.ok&&r.status!==404){if(r.status===401){reject(apiError(d,401));return}throw new Error('http')}
+      if(r.status===404){reject(new Error(d.error||'Trabajo no encontrado'));return}
+      item.stage=d.stage;item.part=d.part;item.parts=d.parts;item.queuePos=d.queue_position;
       if(d.status==='done'){resolve(d.text);}
-      else if(d.status==='error'){reject(new Error(d.error||'Error en transcripción'));}
-      else{setTimeout(()=>pollJob(jobId,item,resolve,reject,attempts+1),3000);}
+      else if(d.status==='error'||d.status==='expired'){reject(new Error(d.error||'Error en transcripción'));}
+      else{render();setTimeout(()=>pollJob(jobId,item,resolve,reject,attempts+1),2500);}
     })
     .catch(()=>{
-      if(attempts<10){setTimeout(()=>pollJob(jobId,item,resolve,reject,attempts+1),5000);}
+      if(attempts<2400){setTimeout(()=>pollJob(jobId,item,resolve,reject,attempts+1),5000);}
       else{reject(new Error('Error de conexión durante el procesamiento'));}
     });
 }
-function transcribeOne(item,language,speakerLabels){return new Promise((resolve,reject)=>{const fd=new FormData();fd.append('file',item.file);fd.append('language',language);fd.append('speaker_labels',speakerLabels?'true':'false');const xhr=new XMLHttpRequest();xhr.upload.addEventListener('progress',e=>{if(e.lengthComputable){item.progress=Math.round((e.loaded/e.total)*100);if(item.progress>=100)item.status='processing';render()}});xhr.addEventListener('load',()=>{try{const d=JSON.parse(xhr.responseText);if(xhr.status===200&&d.job_id){pollJob(d.job_id,item,resolve,reject);}else{reject(new Error(d.error||'Error HTTP '+xhr.status));}}catch(e){reject(new Error('Respuesta inesperada'));}});xhr.addEventListener('error',()=>reject(new Error('Error al subir el archivo')));xhr.addEventListener('timeout',()=>reject(new Error('Timeout al subir')));xhr.open('POST','/api/transcribe');xhr.timeout=600000;xhr.send(fd);})}
+function transcribeOne(item,language,speakerLabels){return new Promise((resolve,reject)=>{const fd=new FormData();fd.append('file',item.file);fd.append('language',language);fd.append('speaker_labels',speakerLabels?'true':'false');const xhr=new XMLHttpRequest();xhr.upload.addEventListener('progress',e=>{if(e.lengthComputable){item.progress=Math.round((e.loaded/e.total)*100);if(item.progress>=100){item.status='processing';item.stage='received'}render()}});xhr.addEventListener('load',()=>{let d=null;try{d=JSON.parse(xhr.responseText)}catch(e){reject(new Error('Respuesta inesperada del servidor'));return}if(xhr.status===200&&d.job_id){item.status='processing';item.jobId=d.job_id;pollJob(d.job_id,item,resolve,reject);}else{reject(apiError(d,xhr.status));}});xhr.addEventListener('error',()=>reject(new Error('Error al subir el archivo')));xhr.addEventListener('timeout',()=>reject(new Error('Se agotó el tiempo de subida')));xhr.open('POST','/api/transcribe');if(state.code)xhr.setRequestHeader('X-Access-Code',state.code);xhr.timeout=1200000;xhr.send(fd);})}
+function stageLabel(item){if(item.status==='uploading')return'Subiendo '+item.progress+'%';if(item.status!=='processing')return'';switch(item.stage){case'queued':return item.queuePos?('En cola ('+item.queuePos+' antes)'):'En cola';case'preparing':case'received':return'Preparando audio…';case'downloading':return'Descargando…';case'transcribing':return item.parts>1?('Transcribiendo parte '+item.part+' de '+item.parts):'Transcribiendo…';default:return'Procesando…'}}
 function retryItem(id){const item=state.queue.find(q=>q.id===id);if(!item)return;item.status='pending';item.progress=0;item.errorMsg='';if(state.globalStatus!=='running')startQueue();else render()}
 function dlOne(id){const item=state.queue.find(q=>q.id===id);if(!item)return;const blob=new Blob([item.transcript],{type:'text/plain;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=item.file.name.replace(/\.[^.]+$/,'')+'.txt';a.click();URL.revokeObjectURL(url)}
 function dlAll(){state.queue.filter(q=>q.status==='done'&&q.transcript).forEach((item,i)=>{setTimeout(()=>dlOne(item.id),i*150)})}
@@ -227,11 +268,11 @@ function cpHistory(id){const item=getHistory().find(h=>h.id===id);if(item)naviga
 function toggleHistory(id){expandedHistory.has(id)?expandedHistory.delete(id):expandedHistory.add(id);renderHistory()}
 function render(){
 const dz=document.getElementById('drop-zone'),dc=document.getElementById('drop-content');
-if(state.queue.length){dz.classList.add('has-files');let h='<div class="queue-header"><span class="queue-title">Cola de audios</span><span class="queue-count">'+state.queue.length+' archivo'+(state.queue.length>1?'s':'')+'</span></div><div class="queue-list">';for(const item of state.queue){const st=(item.status==='uploading'||item.status==='processing')?'active':item.status;const icons={pending:'♪',active:'<span class="mini-spinner"></span>',done:'✓',error:'✗'};const labels={pending:'En espera',uploading:'Subiendo '+item.progress+'%',processing:'Procesando...',done:'Listo',error:'Error'};const pw=item.status==='uploading'?item.progress:(item.status==='processing'?100:0);const canRm=item.status==='pending'||item.status==='done'||item.status==='error';const metaText=item.status==='error'&&item.errorMsg?'⚠ '+esc(item.errorMsg):fmtBytes(item.file.size);h+='<div class="queue-item '+st+'"><div class="queue-item-progress" style="width:'+pw+'%"></div><div class="qi-icon '+st+'">'+(icons[st]||'♪')+'</div><div class="qi-info"><div class="qi-name">'+esc(item.file.name)+'</div><div class="qi-meta">'+metaText+'</div></div><span class="qi-status '+st+'">'+(labels[item.status]||'')+'</span>';if(canRm)h+='<button class="qi-remove" onclick="event.stopPropagation();removeItem('+item.id+')" title="Quitar">×</button>';if(item.status==='error')h+='<button class="btn-sm" onclick="event.stopPropagation();retryItem('+item.id+')" style="position:relative;z-index:1;font-size:10px">Reintentar</button>';h+='</div>'}h+='</div>';if(state.globalStatus!=='running')h+='<div class="queue-add" onclick="document.getElementById(\'file-input\').click()">+ Agregar más audios</div>';dc.innerHTML=h}
+if(state.queue.length){dz.classList.add('has-files');let h='<div class="queue-header"><span class="queue-title">Cola de audios</span><span class="queue-count">'+state.queue.length+' archivo'+(state.queue.length>1?'s':'')+'</span></div><div class="queue-list">';for(const item of state.queue){const st=(item.status==='uploading'||item.status==='processing')?'active':item.status;const icons={pending:'♪',active:'<span class="mini-spinner"></span>',done:'✓',error:'✗'};const labels={pending:'En espera',uploading:stageLabel(item),processing:stageLabel(item),done:'Listo',error:'Error'};const pw=item.status==='uploading'?item.progress:(item.status==='processing'?(item.stage==='transcribing'&&item.parts>1?Math.round(((item.part-1)/item.parts)*100):100):0);const canRm=item.status==='pending'||item.status==='done'||item.status==='error';const metaText=item.status==='error'&&item.errorMsg?'⚠ '+esc(item.errorMsg):fmtBytes(item.file.size);h+='<div class="queue-item '+st+'"><div class="queue-item-progress" style="width:'+pw+'%"></div><div class="qi-icon '+st+'">'+(icons[st]||'♪')+'</div><div class="qi-info"><div class="qi-name">'+esc(item.file.name)+'</div><div class="qi-meta">'+metaText+'</div></div><span class="qi-status '+st+'">'+(labels[item.status]||'')+'</span>';if(canRm)h+='<button class="qi-remove" onclick="event.stopPropagation();removeItem('+item.id+')" title="Quitar">×</button>';if(item.status==='error')h+='<button class="btn-sm" onclick="event.stopPropagation();retryItem('+item.id+')" style="position:relative;z-index:1;font-size:10px">Reintentar</button>';h+='</div>'}h+='</div>';if(state.globalStatus!=='running')h+='<div class="queue-add" onclick="document.getElementById(\'file-input\').click()">+ Agregar más audios</div>';dc.innerHTML=h}
 else{dz.classList.remove('has-files');dc.innerHTML='<div class="drop-icon"><svg width="40" height="40" viewBox="0 0 40 40" fill="none"><path d="M20 6v20M12 14l8-8 8 8" stroke="#9b9285" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 28v4a2 2 0 002 2h24a2 2 0 002-2v-4" stroke="#9b9285" stroke-width="2.5" stroke-linecap="round"/></svg></div><p class="drop-text">Arrastra audios aquí o haz clic para seleccionar</p><p class="drop-formats">.m4a .mp3 .wav .webm .mp4 .ogg .flac .aac .opus</p><p class="drop-hint">Puedes seleccionar varios archivos a la vez</p>'}
 const aa=document.getElementById('action-area');
 if(state.globalStatus==='idle'&&state.queue.length&&state.ready){const lbl=state.queue.length===1?'Transcribir':'Transcribir '+state.queue.length+' audios';aa.innerHTML='<div class="btn-row"><button class="btn-primary" onclick="startQueue()">'+lbl+'</button><button class="btn-secondary" onclick="resetAll()">Limpiar</button></div>'}
-else if(state.globalStatus==='running'){const done=state.queue.filter(q=>q.status==='done').length;const pct=Math.round((done/state.queue.length)*100);aa.innerHTML='<div class="global-progress"><div class="global-bar"><div class="global-fill" style="width:'+pct+'%"></div></div><p class="global-text">Transcribiendo '+done+' de '+state.queue.length+'...</p></div>'}
+else if(state.globalStatus==='running'){const done=state.queue.filter(q=>q.status==='done').length;const pct=Math.round((done/state.queue.length)*100);aa.innerHTML='<div class="global-progress"><div class="global-bar"><div class="global-fill" style="width:'+pct+'%"></div></div><p class="global-text">Transcribiendo '+done+' de '+state.queue.length+'… Puedes dejar esta página abierta; el servidor sigue trabajando.</p></div>'}
 else if(state.globalStatus==='done'){const done=state.queue.filter(q=>q.status==='done').length;const errs=state.queue.filter(q=>q.status==='error').length;let m='✓ '+done+' transcripción'+(done>1?'es':'')+' completada'+(done>1?'s':'');if(errs)m+=' · '+errs+' error'+(errs>1?'es':'');aa.innerHTML='<p class="global-text" style="padding:8px 0;color:var(--success)">'+m+'</p>'}
 else{aa.innerHTML=''}
 const ra=document.getElementById('result-area');const doneItems=state.queue.filter(q=>q.status==='done'&&q.transcript);

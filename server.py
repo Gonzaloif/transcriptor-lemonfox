@@ -4,321 +4,69 @@
 Transcriptor Lemonfox — Servidor web
 """
 
+import functools
+import logging
 import os
-import json
-import time
-import tempfile
-import re
-import threading
 import uuid
-import math
-import subprocess
 from pathlib import Path
-from flask import Flask, request, jsonify, send_from_directory
-import requests as req_lib
+
+from flask import Flask, g, jsonify, request, send_from_directory
+
+import access
+import audio
+import jobs  # noqa: F401  (registra los manejadores de la cola)
+import lemonfox
+import store
+import worker
 
 APP_DIR = Path(__file__).parent.resolve()
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 app = Flask(__name__, static_folder=str(APP_DIR / "static"), static_url_path="/static")
 app.config["MAX_CONTENT_LENGTH"] = 500 * 1024 * 1024
 
-LEMONFOX_URL = "https://api.lemonfox.ai/v1/audio/transcriptions"
-AUDIO_EXTS = {".m4a", ".mp3", ".wav", ".webm", ".mp4", ".ogg", ".flac", ".aac", ".mpga", ".opus"}
-
-# ── Job store (procesamiento asíncrono) ──
-_jobs = {}
-_jobs_lock = threading.Lock()
-
-def _job_set(job_id, **kwargs):
-    with _jobs_lock:
-        _jobs[job_id].update(kwargs)
-
-def _cleanup_old_jobs():
-    cutoff = time.time() - 7200  # 2 horas
-    with _jobs_lock:
-        stale = [jid for jid, j in _jobs.items() if j.get("created_at", 0) < cutoff]
-    for jid in stale:
-        with _jobs_lock:
-            job = _jobs.pop(jid, {})
-        tmp = job.get("tmp_path")
-        if tmp and os.path.exists(tmp):
-            try: os.unlink(tmp)
-            except: pass
-
-def _run_transcription(job_id, tmp_path, filename, language, speaker_labels):
-    chunks = []
-    try:
-        ext = Path(filename).suffix.lower()
-        file_size = os.path.getsize(tmp_path)
-
-        if file_size > LEMONFOX_MAX_BYTES:
-            # Archivo grande: dividir en fragmentos de 10 minutos
-            chunks = split_audio(tmp_path, ext, chunk_secs=600) or []
-
-        if chunks:
-            parts = []
-            for i, chunk_path in enumerate(chunks):
-                chunk_name = "%s_part%d%s" % (Path(filename).stem, i + 1, ext)
-                text, error = send_to_lemonfox(chunk_path, chunk_name, language, speaker_labels)
-                if error:
-                    _job_set(job_id, status="error", error="Error en fragmento %d: %s" % (i + 1, error))
-                    return
-                parts.append(text)
-            _job_set(job_id, status="done", text="\n".join(parts))
-        else:
-            text, error = send_to_lemonfox(tmp_path, filename, language, speaker_labels)
-            if error:
-                _job_set(job_id, status="error", error=error)
-            else:
-                _job_set(job_id, status="done", text=text)
-    except Exception as e:
-        _job_set(job_id, status="error", error=str(e))
-    finally:
-        try: os.unlink(tmp_path)
-        except: pass
-        for c in chunks:
-            try: os.unlink(c)
-            except: pass
-        threading.Thread(target=_cleanup_old_jobs, daemon=True).start()
+AUDIO_EXTS = {".m4a", ".mp3", ".wav", ".webm", ".mp4", ".ogg", ".flac", ".aac", ".mpga", ".opus",
+              ".mov", ".mpeg", ".caf", ".3gp", ".amr", ".wma", ".aiff", ".aif"}
 
 
-def get_api_key():
-    return os.environ.get("LEMONFOX_API_KEY", "").strip()
+# ── Acceso ──
+
+def _client_ip():
+    fwd = request.headers.get("X-Forwarded-For", "")
+    return (fwd.split(",")[0].strip() if fwd else request.remote_addr) or "?"
 
 
-def get_rapidapi_key():
-    return os.environ.get("RAPIDAPI_KEY", "").strip()
+def _code_from_request():
+    code = request.headers.get("X-Access-Code", "")
+    if not code and request.form:
+        code = request.form.get("codigo", "") or request.form.get("code", "")
+    if not code and request.is_json:
+        code = (request.get_json(silent=True) or {}).get("codigo", "")
+    return code.strip()
 
 
-LEMONFOX_MAX_BYTES = 23 * 1024 * 1024  # 23 MB — margen bajo el límite de 25 MB
-
-def get_audio_duration(path):
-    """Retorna duración en segundos usando ffprobe, o None si falla."""
-    try:
-        r = subprocess.run(
-            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-             "-of", "default=noprint_wrappers=1:nokey=1", path],
-            capture_output=True, text=True, timeout=30
-        )
-        return float(r.stdout.strip())
-    except Exception:
-        return None
-
-def split_audio(path, ext, chunk_secs=600):
-    """Divide el audio en fragmentos de chunk_secs segundos. Retorna lista de rutas tmp."""
-    duration = get_audio_duration(path)
-    if duration is None:
-        return None
-    n = math.ceil(duration / chunk_secs)
-    if n <= 1:
-        return None
-    chunks = []
-    for i in range(n):
-        start = i * chunk_secs
-        tmp = tempfile.NamedTemporaryFile(suffix=ext, delete=False)
-        tmp.close()
-        subprocess.run(
-            ["ffmpeg", "-y", "-i", path, "-ss", str(start), "-t", str(chunk_secs),
-             "-acodec", "copy", tmp.name],
-            capture_output=True, timeout=180
-        )
-        if os.path.getsize(tmp.name) > 0:
-            chunks.append(tmp.name)
-        else:
-            os.unlink(tmp.name)
-    return chunks if chunks else None
-
-def send_to_lemonfox(audio_path, filename, language, speaker_labels):
-    api_key = get_api_key()
-    if not api_key:
-        return None, "API key no configurada en el servidor."
-
-    response_format = "verbose_json" if speaker_labels else "text"
-    mime_map = {
-        ".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".wav": "audio/wav",
-        ".webm": "audio/webm", ".mp4": "audio/mp4", ".ogg": "audio/ogg",
-        ".flac": "audio/flac", ".aac": "audio/aac", ".opus": "audio/opus",
-    }
-    ext = Path(filename).suffix.lower()
-    mime = mime_map.get(ext, "application/octet-stream")
-
-    with open(audio_path, "rb") as f:
-        data = {"response_format": response_format}
-        if language:
-            data["language"] = language
-        if speaker_labels:
-            data["speaker_labels"] = "true"
-        headers = {"Authorization": f"Bearer {api_key}"}
-
-        max_attempts = 5
-        resp = None
-        last_error = None
-        for attempt in range(1, max_attempts + 1):
-            f.seek(0)
-            files = {"file": (filename, f, mime)}
-            try:
-                resp = req_lib.post(
-                    LEMONFOX_URL, files=files, data=data,
-                    headers=headers, timeout=(30, 1200),
-                )
-            except req_lib.exceptions.Timeout:
-                last_error = "Timeout: Lemonfox tardó demasiado en responder (intento %d/%d)." % (attempt, max_attempts)
-                if attempt < max_attempts:
-                    time.sleep(8 * attempt)
-                    continue
-                return None, last_error
-            except req_lib.exceptions.ConnectionError:
-                last_error = "Error de conexion con Lemonfox (intento %d/%d)." % (attempt, max_attempts)
-                if attempt < max_attempts:
-                    time.sleep(8 * attempt)
-                    continue
-                return None, last_error
-
-            if resp.status_code == 200:
-                break
-            if resp.status_code in (429, 500, 502, 503, 504) and attempt < max_attempts:
-                time.sleep(8 * attempt)
-                continue
-
-            try:
-                body = resp.json()
-                msg = body.get("error", {}).get("message", "") or json.dumps(body, ensure_ascii=False)
-            except Exception:
-                msg = resp.text[:500]
-            return None, "Error %d de Lemonfox: %s" % (resp.status_code, msg)
-
-        if resp is None:
-            return None, "No se pudo contactar a Lemonfox."
-
-    if response_format == "text":
-        return resp.text.strip(), None
-    else:
-        try:
-            rdata = resp.json()
-        except Exception:
-            return None, "Respuesta inesperada de Lemonfox."
-        segments = rdata.get("segments") or rdata.get("data") or []
-        lines = []
-        for seg in segments:
-            spk = seg.get("speaker") or seg.get("speaker_label") or ""
-            txt = (seg.get("text") or "").strip()
-            if not txt:
-                continue
-            prefix = "[%s] " % spk if spk else ""
-            lines.append(prefix + txt)
-        text = "\n".join(lines) if lines else (rdata.get("text") or "").strip()
-        return text, None
+def require_access(fn):
+    """Exige un código válido si ACCESS_CODES está definida. Deja la entrada en g.access."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        ip = _client_ip()
+        if access.access_required() and access.too_many_failures(ip):
+            return jsonify({"error": "Demasiados intentos. Espera unos minutos.", "need_code": True}), 429
+        entry = access.resolve(_code_from_request())
+        if entry is None:
+            access.record_failure(ip)
+            return jsonify({"error": "Código de acceso no válido.", "need_code": True}), 401
+        g.access = entry
+        return fn(*args, **kwargs)
+    return wrapper
 
 
-def extract_video_id(url):
-    m = re.search(r'(?:youtube\.com/watch\?v=|youtu\.be/|youtube\.com/shorts/)([a-zA-Z0-9_-]{11})', url)
-    return m.group(1) if m else None
+def _limit_response(e):
+    return jsonify({"error": str(e), "limit": True}), 429
 
 
-def download_youtube_audio(video_id):
-    rapidapi_key = get_rapidapi_key()
-    if not rapidapi_key:
-        return None, None, "RAPIDAPI_KEY no configurada."
-
-    yt_url = "https://www.youtube.com/watch?v=" + video_id
-
-    # Try primary API
-    try:
-        resp = req_lib.get(
-            "https://youtube-to-mp315.p.rapidapi.com/download",
-            params={"url": yt_url, "format": "mp3"},
-            headers={
-                "x-rapidapi-key": rapidapi_key,
-                "x-rapidapi-host": "youtube-to-mp315.p.rapidapi.com",
-            },
-            timeout=120,
-        )
-        if resp.status_code == 200:
-            data = resp.json()
-            download_link = data.get("url") or data.get("link") or data.get("downloadUrl") or ""
-            title = data.get("title", "youtube_audio")
-            if download_link:
-                audio_path, dl_err = fetch_audio_file(download_link)
-                if not dl_err:
-                    return audio_path, title, None
-    except Exception:
-        pass
-
-    # Fallback: try youtube-mp36
-    try:
-        resp = req_lib.get(
-            "https://youtube-mp36.p.rapidapi.com/dl",
-            params={"id": video_id},
-            headers={
-                "x-rapidapi-key": rapidapi_key,
-                "x-rapidapi-host": "youtube-mp36.p.rapidapi.com",
-            },
-            timeout=60,
-        )
-        if resp.status_code == 200:
-            data = resp.json()
-            status = data.get("status", "")
-            title = data.get("title", "youtube_audio")
-            download_link = data.get("link", "")
-
-            # Poll if processing
-            polls = 0
-            while status in ("processing", "in process") and polls < 8:
-                time.sleep(8)
-                polls += 1
-                resp2 = req_lib.get(
-                    "https://youtube-mp36.p.rapidapi.com/dl",
-                    params={"id": video_id},
-                    headers={
-                        "x-rapidapi-key": rapidapi_key,
-                        "x-rapidapi-host": "youtube-mp36.p.rapidapi.com",
-                    },
-                    timeout=60,
-                )
-                if resp2.status_code == 200:
-                    data = resp2.json()
-                    status = data.get("status", "")
-                    download_link = data.get("link", "")
-                    title = data.get("title", title)
-
-            if status == "ok" and download_link:
-                audio_path, dl_err = fetch_audio_file(download_link)
-                if not dl_err:
-                    return audio_path, title, None
-                return None, title, dl_err
-    except Exception:
-        pass
-
-    return None, None, "No se pudo descargar el audio de YouTube. Intenta con otro video."
-
-
-def fetch_audio_file(download_link):
-    try:
-        audio_resp = req_lib.get(
-            download_link,
-            timeout=300,
-            stream=True,
-            headers={
-                "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
-            },
-            allow_redirects=True,
-        )
-        if audio_resp.status_code != 200:
-            return None, "Error descargando MP3: HTTP %d" % audio_resp.status_code
-    except Exception as e:
-        return None, "Error descargando: %s" % str(e)[:200]
-
-    tmp = tempfile.NamedTemporaryFile(suffix=".mp3", delete=False)
-    for chunk in audio_resp.iter_content(chunk_size=8192):
-        tmp.write(chunk)
-    tmp.close()
-
-    if os.path.getsize(tmp.name) < 1000:
-        os.unlink(tmp.name)
-        return None, "Archivo descargado muy pequeno."
-
-    return tmp.name, None
-
+# ── Páginas ──
 
 @app.route("/")
 def index():
@@ -330,93 +78,121 @@ def favicon():
     return send_from_directory(str(APP_DIR / "static"), "favicon.ico", mimetype="image/x-icon")
 
 
+# ── API ──
+
 @app.route("/api/status", methods=["GET"])
 def status():
-    return jsonify({"ready": bool(get_api_key())})
-
-
-@app.route("/api/transcribe", methods=["POST"])
-def transcribe():
-    audio = request.files.get("file")
-    if not audio:
-        return jsonify({"error": "No se recibio archivo de audio."}), 400
-
-    ext = "." + audio.filename.rsplit(".", 1)[-1].lower() if "." in audio.filename else ""
-    if ext not in AUDIO_EXTS:
-        return jsonify({"error": "Formato no soportado: %s" % ext}), 400
-
-    language = request.form.get("language", "spanish")
-    speaker_labels = request.form.get("speaker_labels", "false") == "true"
-
-    # Guardar archivo y lanzar procesamiento en segundo plano
-    with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
-        audio.save(tmp)
-        tmp_path = tmp.name
-
-    job_id = str(uuid.uuid4())
-    with _jobs_lock:
-        _jobs[job_id] = {
-            "status": "processing",
-            "text": None,
-            "error": None,
-            "tmp_path": tmp_path,
-            "created_at": time.time(),
-        }
-
-    threading.Thread(
-        target=_run_transcription,
-        args=(job_id, tmp_path, audio.filename, language, speaker_labels),
-        daemon=True,
-    ).start()
-
-    return jsonify({"job_id": job_id})
-
-
-@app.route("/api/job/<job_id>", methods=["GET"])
-def get_job(job_id):
-    with _jobs_lock:
-        job = _jobs.get(job_id)
-    if not job:
-        return jsonify({"error": "Job no encontrado"}), 404
     return jsonify({
-        "status": job["status"],
-        "text": job.get("text"),
-        "error": job.get("error"),
+        "ready": bool(lemonfox.api_key()),
+        "access_required": access.access_required(),
     })
 
 
-@app.route("/api/transcribe-youtube", methods=["POST"])
-def transcribe_youtube():
-    data = request.json or {}
-    url = data.get("url", "").strip()
-    language = data.get("language", "spanish")
-    speaker_labels = data.get("speaker_labels", False)
+@app.route("/api/access", methods=["POST"])
+@require_access
+def check_access():
+    return jsonify({"ok": True, **access.usage_summary(g.access)})
 
-    if not url:
-        return jsonify({"error": "No se proporciono URL."}), 400
 
-    video_id = extract_video_id(url)
-    if not video_id:
-        return jsonify({"error": "URL no parece ser de YouTube."}), 400
+@app.route("/api/usage", methods=["GET"])
+@require_access
+def usage():
+    return jsonify(access.usage_summary(g.access))
 
-    audio_path, title, dl_error = download_youtube_audio(video_id)
-    if dl_error:
-        return jsonify({"error": dl_error}), 400
 
+def _save_upload(file_storage):
+    name = file_storage.filename or "audio"
+    ext = Path(name).suffix.lower()
+    if ext not in AUDIO_EXTS:
+        ext = ".bin"
+    path = str(store.tmp_dir() / ("%s%s" % (uuid.uuid4().hex, ext)))
+    file_storage.save(path)
+    return path, name
+
+
+def enqueue_file(entry, file_storage, params):
+    """Guarda el audio, valida, reserva consumo y lo pone en cola. Devuelve (job_id, error, http)."""
     try:
-        safe_title = re.sub(r'[^\w\s-]', '', title or "youtube_audio")[:80].strip()
-        filename = "%s.mp3" % safe_title
-        text, tx_error = send_to_lemonfox(audio_path, filename, language, speaker_labels)
-    finally:
-        if audio_path and os.path.exists(audio_path):
-            os.unlink(audio_path)
+        access.check_not_exhausted(entry)
+    except access.LimitReached as e:
+        return None, str(e), 429
+    path, name = _save_upload(file_storage)
+    duration = audio.probe_duration(path)
+    if duration is None or not audio.has_audio_stream(path):
+        os.unlink(path)
+        return None, "No pudimos leer ese archivo como audio. Prueba con otro formato (m4a, mp3, wav…).", 400
+    try:
+        usage_id = access.check_and_reserve(entry, duration, "transcripcion")
+    except access.LimitReached as e:
+        os.unlink(path)
+        return None, str(e), 429
+    job_id = uuid.uuid4().hex
+    store.create_job(job_id, entry["label"], "audio", name, params, tmp_path=path)
+    store.update_job(job_id, seconds=duration, usage_id=usage_id)
+    worker.notify()
+    return job_id, None, 200
 
-    if tx_error:
-        return jsonify({"error": tx_error}), 500
-    return jsonify({"text": text, "title": title or "YouTube video"})
+
+def _params_from_form():
+    return {
+        "language": request.form.get("language", "spanish"),
+        "speaker_labels": request.form.get("speaker_labels", "false") == "true",
+    }
+
+
+@app.route("/api/transcribe", methods=["POST"])
+@require_access
+def transcribe():
+    if not lemonfox.api_key():
+        return jsonify({"error": "El servicio de transcripción no está configurado en el servidor."}), 503
+    f = request.files.get("file")
+    if not f:
+        return jsonify({"error": "No se recibió archivo de audio."}), 400
+    job_id, err, code = enqueue_file(g.access, f, _params_from_form())
+    if err:
+        return jsonify({"error": err, "limit": code == 429}), code
+    return jsonify({"job_id": job_id})
+
+
+def job_payload(job):
+    data = {
+        "status": job["status"] if job["status"] in ("done", "error", "expired") else "processing",
+        "stage": job.get("stage") or "queued",
+        "part": job.get("part") or 0,
+        "parts": job.get("parts") or 0,
+        "text": job.get("text"),
+        "error": job.get("error"),
+        "kind": job.get("kind"),
+        "filename": job.get("filename"),
+        "seconds": job.get("seconds") or 0,
+    }
+    if job["status"] == "queued":
+        data["stage"] = "queued"
+        data["queue_position"] = store.queue_position(job["id"])
+    if job["status"] == "expired":
+        data["error"] = "Este texto ya se borró del servidor. Revisa tu historial en este dispositivo."
+    return data
+
+
+@app.route("/api/job/<job_id>", methods=["GET"])
+@require_access
+def get_job(job_id):
+    job = store.get_job(job_id)
+    if not job or job["code_label"] != g.access["label"]:
+        return jsonify({"error": "Trabajo no encontrado."}), 404
+    return jsonify(job_payload(job))
+
+
+@app.errorhandler(413)
+def too_large(_e):
+    return jsonify({"error": "El archivo es demasiado grande (máximo 500 MB)."}), 413
+
+
+if os.environ.get("TRANSCRIPTOR_NO_WORKER") != "1":
+    worker.start()
 
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 8000))
     print("\n  Transcriptor Lemonfox — http://localhost:%d\n" % port)
-    app.run(host="0.0.0.0", port=port, debug=False)
+    app.run(host="0.0.0.0", port=port, debug=False, threaded=True)
