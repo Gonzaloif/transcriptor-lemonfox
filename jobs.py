@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 import audio
+import glossary
 import lemonfox
 import store
 from worker import UserError, handler
@@ -54,7 +55,10 @@ def transcribe_file(job, progress, src):
         for i, piece in enumerate(pieces):
             progress.stage("transcribing", i + 1, len(pieces))
             name = "%s_parte%d.mp3" % (stem, i + 1) if len(pieces) > 1 else stem + ".mp3"
-            text, err = lemonfox.transcribe(piece, name, params.get("language"), params.get("speaker_labels"))
+            prompt = glossary.build_prompt(params.get("language"), params.get("names"),
+                                           texts[-1] if texts else None)
+            text, err = lemonfox.transcribe(piece, name, params.get("language"), params.get("speaker_labels"),
+                                            prompt=prompt)
             if err:
                 _settle_usage(job, sent)
                 if len(pieces) > 1:

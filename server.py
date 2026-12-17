@@ -14,6 +14,7 @@ from flask import Flask, g, jsonify, request, send_from_directory
 
 import access
 import audio
+import glossary
 import jobs  # noqa: F401  (registra los manejadores de la cola)
 import lemonfox
 import store
@@ -137,6 +138,7 @@ def _params_from_form():
     return {
         "language": request.form.get("language", "spanish"),
         "speaker_labels": request.form.get("speaker_labels", "false") == "true",
+        "names": (request.form.get("names") or "")[:glossary.MAX_NAMES_CHARS],
     }
 
 
