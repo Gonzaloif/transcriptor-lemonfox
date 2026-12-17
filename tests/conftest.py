@@ -39,7 +39,7 @@ def make_tone(path, seconds, silences=()):
     for start, dur in silences:
         expr = "if(between(t,%s,%s),0,%s)" % (start, start + dur, expr)
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
-                    "aevalsrc=%s:s=16000:d=%s" % (expr, seconds), str(path)], check=True)
+                    "aevalsrc='%s':s=16000:d=%s" % (expr, seconds), str(path)], check=True)
     return path
 
 
