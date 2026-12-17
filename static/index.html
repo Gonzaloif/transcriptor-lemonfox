@@ -2,18 +2,24 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Transcriptor — Lemonfox AI</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Transcriptor — Schoenstatt Chile</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32 48x48">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
-<meta name="theme-color" content="#FFD43B">
+<meta name="theme-color" content="#f2f2ef">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Transcriptor">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#f2f2ef;--surface:#ffffff;--surface2:#e8e4dc;--gold:#333333;--gold-dim:rgba(51,51,51,0.07);--gold-glow:rgba(51,51,51,0.15);--text:#333333;--text-dim:#6b6358;--text-faint:#9b9285;--danger:#c0392b;--danger-bg:rgba(192,57,43,0.08);--success:#2e8b57;--success-dim:rgba(46,139,87,0.1);--blue:#3a6d8f;--blue-dim:rgba(58,109,143,0.1);--radius:12px;--font-display:'Cormorant Garamond','Georgia',serif;--font-mono:'JetBrains Mono','SF Mono',monospace}
 *{margin:0;padding:0;box-sizing:border-box}
-body{background:var(--bg);color:var(--text);font-family:var(--font-display);min-height:100vh;overflow-x:hidden}
+body{background:var(--bg);color:var(--text);font-family:var(--font-display);min-height:100vh;overflow-x:hidden;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
 .app{position:relative;z-index:1;max-width:620px;margin:0 auto;padding:48px 28px 40px}
 .header{display:flex;align-items:center;gap:16px;margin-bottom:32px;animation:fadeDown .6s ease}
 .logo{width:50px;height:50px;border-radius:14px;background:var(--gold-dim);border:1px solid rgba(51,51,51,0.2);display:flex;align-items:center;justify-content:center;flex-shrink:0}
@@ -120,14 +126,15 @@ pre::-webkit-scrollbar{width:6px}pre::-webkit-scrollbar-track{background:transpa
 .ai-row .hint{width:100%;font-size:11px;color:var(--text-faint);font-style:italic}
 .ver-note{font-size:12px;color:var(--text-dim);font-style:italic;margin-top:6px}
 .rc-actions{flex-wrap:wrap}
-@media(max-width:500px){.app{padding:32px 18px}.header h1{font-size:22px}.options-row{flex-direction:column;gap:12px}.btn-row{flex-direction:column}}
+.footer a{color:var(--text-dim)}
+@media(max-width:500px){.app{padding:max(24px,env(safe-area-inset-top)) 16px max(28px,env(safe-area-inset-bottom))}.select,.text-input{font-size:16px}.btn-sm{padding:9px 12px;font-size:13px}.btn-action{padding:9px 12px;font-size:13px}.nav-tab{padding:12px 16px;font-size:15px}.source-tab{padding:13px 10px}.qi-remove{padding:8px 10px;font-size:20px}.rc-body pre{max-height:55vh;font-size:15px}.drop-zone{padding:28px 16px}.results-actions{flex-wrap:wrap}.ver-tab{padding:8px 12px;font-size:13px}.toast{bottom:max(24px,env(safe-area-inset-bottom))}.header h1{font-size:22px}.options-row{flex-direction:column;gap:12px}.btn-row{flex-direction:column}}
 </style>
 </head>
 <body>
 <div class="app">
   <div class="header">
     <div class="logo"><svg width="28" height="28" viewBox="0 0 28 28" fill="none"><circle cx="14" cy="14" r="13" stroke="#333333" stroke-width="2"/><path d="M10 9v10M14 7v14M18 10v8" stroke="#333333" stroke-width="2.2" stroke-linecap="round"/></svg></div>
-    <div><h1>Transcriptor</h1><p>Audio a texto con Lemonfox AI</p></div>
+    <div><h1>Transcriptor</h1><p>De la grabación al texto listo para usar</p></div>
   </div>
   <div id="status-banner"></div>
   <div id="view-access" style="display:none">
@@ -197,7 +204,7 @@ pre::-webkit-scrollbar{width:6px}pre::-webkit-scrollbar-track{background:transpa
   <div id="view-history" style="display:none"><div id="history-content"></div></div>
   <p class="usage-line" id="usage-line"></p>
   </div>
-  <p class="footer">Servicio de transcripción · Schoenstatt Chile</p>
+  <p class="footer">Servicio de transcripción · Schoenstatt Chile · <a href="/ayuda">Ayuda e iPhone</a></p>
 </div>
 <div class="toast" id="toast"></div>
 <script>

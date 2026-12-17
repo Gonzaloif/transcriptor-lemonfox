@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Ayuda — Transcriptor</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#f2f2ef">
+<style>
+:root{--bg:#f2f2ef;--surface:#fff;--text:#333;--dim:#6b6358;--faint:#9b9285;--line:rgba(51,51,51,.12)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:'Cormorant Garamond',Georgia,serif;font-size:17px;line-height:1.6;-webkit-text-size-adjust:100%}
+.wrap{max-width:640px;margin:0 auto;padding:max(28px,env(safe-area-inset-top)) 20px max(40px,env(safe-area-inset-bottom))}
+a{color:#3a6d8f}
+h1{font-size:26px;margin-bottom:4px}
+h2{font-size:20px;margin:30px 0 10px;padding-top:18px;border-top:1px solid var(--line)}
+h3{font-size:17px;margin:18px 0 6px}
+p,li{color:var(--text)}
+.sub{color:var(--dim);font-style:italic;margin-bottom:8px}
+ol,ul{padding-left:22px;margin:8px 0}
+li{margin:6px 0}
+.box{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:12px 0}
+code,.mono{font-family:'SF Mono',ui-monospace,monospace;font-size:14px;background:rgba(51,51,51,.06);padding:1px 5px;border-radius:4px;word-break:break-all}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:8px 0}
+td{border-top:1px solid var(--line);padding:7px 6px;vertical-align:top}
+td:first-child{white-space:nowrap;color:var(--dim)}
+.note{font-size:15px;color:var(--dim);font-style:italic}
+.back{display:inline-block;margin-bottom:18px;font-size:15px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="/">← Volver al transcriptor</a>
+  <h1>Ayuda</h1>
+  <p class="sub">De la grabación al texto listo para usar.</p>
+
+  <h2>Cómo se usa</h2>
+  <ol>
+    <li>Escribe tu código de acceso (queda guardado en este dispositivo).</li>
+    <li>Elige el audio: una nota de voz, un audio de WhatsApp o cualquier grabación. También puedes pegar un enlace de YouTube.</li>
+    <li>Si la grabación tiene nombres poco comunes, escríbelos en «Nombres propios». El vocabulario de Schoenstatt ya está incluido.</li>
+    <li>Toca <b>Transcribir</b>. Puedes subir varios audios a la vez.</li>
+    <li>Con el texto listo puedes copiarlo, descargarlo o pedir <b>Ordenar en párrafos</b>, <b>Resumen</b> o <b>Puntos para WhatsApp</b> (si están activados). La transcripción original siempre se conserva.</li>
+  </ol>
+  <p class="note">Los textos quedan en el historial de este dispositivo. El servidor no guarda los audios y borra los textos a las pocas horas.</p>
+
+  <h2>Instalar en la pantalla de inicio del iPhone</h2>
+  <ol>
+    <li>Abre esta página en <b>Safari</b>.</li>
+    <li>Toca el botón <b>Compartir</b> (el cuadrado con una flecha hacia arriba).</li>
+    <li>Elige <b>Agregar a pantalla de inicio</b> y luego <b>Agregar</b>.</li>
+  </ol>
+  <p class="note">Al abrirla desde el ícono, escribe tu código una vez más: la app instalada guarda sus datos aparte de Safari.</p>
+
+  <h2>Atajo «Transcribir» para Notas de Voz y WhatsApp</h2>
+  <p>Con este Atajo, compartes un audio y recibes el texto copiado, sin abrir la página. Se crea una sola vez.</p>
+
+  <div class="box">
+    <p><b>Datos que vas a necesitar</b></p>
+    <table>
+      <tr><td>Dirección</td><td><span class="mono" id="atajo-url">https://…/api/atajo</span></td></tr>
+      <tr><td>Tu código</td><td><span class="mono" id="atajo-code">el que te entregaron</span></td></tr>
+    </table>
+  </div>
+
+  <h3>1. Crear el Atajo</h3>
+  <ol>
+    <li>Abre la app <b>Atajos</b> y toca <b>+</b> (arriba a la derecha).</li>
+    <li>Toca el nombre arriba, elige <b>Renombrar</b> y escribe <b>Transcribir</b>.</li>
+    <li>Toca el botón de información <b>ⓘ</b> (abajo) y activa <b>Mostrar en la hoja para compartir</b>. Cierra con <b>OK</b>.</li>
+    <li>Arriba aparecerá «Recibir <i>Cualquiera</i> de <i>Hoja para compartir</i>». Toca <i>Cualquiera</i>, deja marcados solo <b>Archivos</b> y <b>Medios</b>, y toca fuera para cerrar. Donde dice «Si no hay entrada», elige <b>Pedir Archivos</b>.</li>
+  </ol>
+
+  <h3>2. Enviar el audio al transcriptor</h3>
+  <ol>
+    <li>Toca <b>Agregar acción</b>, busca <b>Obtener contenido de URL</b> y agrégala.</li>
+    <li>Toca <i>URL</i> y pega la <b>Dirección</b> de arriba.</li>
+    <li>Toca la flecha <b>›</b> de la acción para ver más opciones:
+      <ul>
+        <li><b>Método</b>: <b>POST</b>.</li>
+        <li><b>Cuerpo de la solicitud</b>: <b>Formulario</b>.</li>
+        <li>Toca <b>Agregar nuevo campo</b> → <b>Archivo</b>. Clave: <code>file</code>. Valor: toca y elige la variable <b>Entrada del atajo</b>.</li>
+        <li>Toca <b>Agregar nuevo campo</b> → <b>Texto</b>. Clave: <code>codigo</code>. Valor: tu código.</li>
+        <li>Opcional: otro campo <b>Texto</b> con clave <code>ordenar</code> y valor <code>si</code>, para recibir el texto ya ordenado en párrafos (si esa función está activada).</li>
+      </ul>
+    </li>
+  </ol>
+
+  <h3>3. Recibir el texto</h3>
+  <ol>
+    <li>Agrega la acción <b>Copiar al portapapeles</b> (usará el <i>Contenido de la URL</i>).</li>
+    <li>Agrega la acción <b>Mostrar resultado</b> (o <b>Vista rápida</b>) con el <i>Contenido de la URL</i>.</li>
+    <li>Toca <b>OK</b> para guardar.</li>
+  </ol>
+
+  <h3>Usarlo desde Notas de Voz</h3>
+  <ol>
+    <li>Abre la grabación y toca <b>…</b> (más opciones).</li>
+    <li>Toca <b>Compartir</b> y elige <b>Transcribir</b> en la lista (puede estar al final, en «Editar acciones»).</li>
+    <li>Espera: el texto aparece en pantalla y queda copiado para pegarlo donde quieras.</li>
+  </ol>
+
+  <h3>Usarlo desde WhatsApp</h3>
+  <ol>
+    <li>Mantén presionado el audio y toca <b>Reenviar</b>.</li>
+    <li>Toca el botón <b>Compartir</b> (abajo a la derecha) y elige <b>Transcribir</b>.</li>
+  </ol>
+
+  <h3>Si el audio es largo</h3>
+  <p>El Atajo espera cerca de un minuto. Si el audio necesita más tiempo, en vez del texto recibirás un <b>enlace</b>: ábrelo y el texto aparecerá ahí cuando esté listo (queda disponible unas horas).</p>
+
+  <h3>Mensajes que puedes ver</h3>
+  <ul>
+    <li><b>Código de acceso no válido</b>: revisa el campo <code>codigo</code> del Atajo.</li>
+    <li><b>Tope mensual</b>: tu código o el servicio usó las horas del mes; se renueva el día 1.</li>
+    <li><b>No llegó ningún audio</b>: revisa que el campo <code>file</code> tenga la variable <i>Entrada del atajo</i>.</li>
+  </ul>
+
+  <h2>Privacidad</h2>
+  <p>Los audios se usan solo para transcribir y se borran al terminar. Los textos se borran del servidor a las pocas horas; tu historial vive en tu dispositivo.</p>
+</div>
+<script>
+document.getElementById('atajo-url').textContent=location.origin+'/api/atajo';
+try{const c=localStorage.getItem('tfx_code');if(c)document.getElementById('atajo-code').textContent=c}catch(e){}
+</script>
+</body>
+</html>

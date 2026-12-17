@@ -7,10 +7,11 @@ Transcriptor Lemonfox — Servidor web
 import functools
 import logging
 import os
+import time
 import uuid
 from pathlib import Path
 
-from flask import Flask, g, jsonify, request, send_from_directory
+from flask import Flask, Response, g, jsonify, request, send_from_directory
 
 import access
 import audio
@@ -59,10 +60,16 @@ def require_access(fn):
         entry = access.resolve(_code_from_request())
         if entry is None:
             access.record_failure(ip)
+            if request.path == "/api/atajo":
+                return _plain("Código de acceso no válido. Revisa el campo «codigo» del Atajo.", 401)
             return jsonify({"error": "Código de acceso no válido.", "need_code": True}), 401
         g.access = entry
         return fn(*args, **kwargs)
     return wrapper
+
+
+def _plain(text, status=200):
+    return Response(text, status=status, mimetype="text/plain", content_type="text/plain; charset=utf-8")
 
 
 def _limit_response(e):
@@ -74,6 +81,22 @@ def _limit_response(e):
 @app.route("/")
 def index():
     return send_from_directory(str(APP_DIR / "static"), "index.html")
+
+
+@app.route("/ayuda")
+def ayuda():
+    return send_from_directory(str(APP_DIR / "static"), "ayuda.html")
+
+
+@app.route("/r/<job_id>")
+def result_page(job_id):
+    return send_from_directory(str(APP_DIR / "static"), "resultado.html")
+
+
+@app.route("/manifest.webmanifest")
+def manifest():
+    return send_from_directory(str(APP_DIR / "static"), "manifest.webmanifest",
+                               mimetype="application/manifest+json")
 
 
 @app.route("/favicon.ico")
@@ -237,6 +260,75 @@ def process_text():
     store.create_job(job_id, g.access["label"], "texto", None, {"action": action, "text": text})
     worker.notify()
     return jsonify({"job_id": job_id})
+
+
+def atajo_wait_seconds():
+    try:
+        return max(0.0, float(os.environ.get("ATAJO_WAIT_SECONDS", "50")))
+    except ValueError:
+        return 50.0
+
+
+def _wait_job(job_id, deadline):
+    while True:
+        job = store.get_job(job_id)
+        if job["status"] in ("done", "error", "expired") or time.time() >= deadline:
+            return job
+        time.sleep(1)
+
+
+@app.route("/api/atajo", methods=["POST"])
+@require_access
+def atajo():
+    """
+    Para el Atajo de iOS: recibe un audio (campo «file») y el código (campo
+    «codigo»), y responde texto plano. Espera hasta ATAJO_WAIT_SECONDS; si el
+    audio es largo, responde un enlace donde aparecerá el texto.
+    Campos opcionales: idioma (spanish), nombres, ordenar (si = párrafos).
+    """
+    if not lemonfox.api_key():
+        return _plain("El servicio de transcripción no está configurado en el servidor.", 503)
+    f = request.files.get("file") or next(iter(request.files.values()), None)
+    if not f:
+        return _plain("No llegó ningún audio. Revisa que el Atajo envíe «Entrada del atajo» en el campo «file».", 400)
+    ordenar = (request.form.get("ordenar") or "").strip().lower() in ("si", "sí", "1", "true")
+    params = {
+        "language": request.form.get("idioma") or "spanish",
+        "speaker_labels": False,
+        "names": (request.form.get("nombres") or "")[:glossary.MAX_NAMES_CHARS],
+        "link": True,
+    }
+    job_id, err, code = enqueue_file(g.access, f, params)
+    if err:
+        return _plain(err, code)
+    deadline = time.time() + atajo_wait_seconds()
+    job = _wait_job(job_id, deadline)
+    if job["status"] == "error":
+        return _plain(job.get("error") or "No se pudo transcribir.", 502)
+    if job["status"] != "done":
+        link = request.host_url.rstrip("/") + "/r/" + job_id
+        return _plain("El audio sigue en proceso. Abre este enlace para ver el texto cuando esté listo "
+                      "(queda disponible unas horas):\n" + link, 202)
+    text = job["text"] or ""
+    if ordenar and textproc.available() and time.time() < deadline:
+        tid = uuid.uuid4().hex
+        store.create_job(tid, g.access["label"], "texto", None, {"action": "parrafos", "text": text})
+        worker.notify()
+        tjob = _wait_job(tid, deadline + 30)
+        if tjob["status"] == "done" and tjob.get("text"):
+            text = tjob["text"]
+    return _plain(text)
+
+
+@app.route("/api/result/<job_id>", methods=["GET"])
+def public_result(job_id):
+    """Resultado por enlace (solo trabajos del Atajo). El id es aleatorio de 128 bits."""
+    job = store.get_job(job_id)
+    if not job or not (job.get("params") or {}).get("link") and job["status"] != "expired":
+        return jsonify({"error": "Enlace no válido o vencido."}), 404
+    data = job_payload(job)
+    return jsonify({k: data[k] for k in ("status", "stage", "part", "parts", "text", "error", "queue_position")
+                    if k in data})
 
 
 @app.errorhandler(413)

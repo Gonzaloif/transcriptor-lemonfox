@@ -1,0 +1,16 @@
+{
+  "name": "Transcriptor · Schoenstatt Chile",
+  "short_name": "Transcriptor",
+  "description": "De la grabación al texto listo para usar.",
+  "lang": "es-CL",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f2f2ef",
+  "theme_color": "#f2f2ef",
+  "icons": [
+    {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
