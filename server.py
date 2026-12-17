@@ -7,6 +7,7 @@ Transcriptor Lemonfox — Servidor web
 import functools
 import logging
 import os
+import re
 import time
 import uuid
 from pathlib import Path
@@ -112,7 +113,19 @@ def status():
         "ready": bool(lemonfox.api_key()),
         "access_required": access.access_required(),
         "features": {"claude": textproc.available(), "youtube": youtube.available()},
+        "contact": _contact(),
     })
+
+
+def _contact():
+    """A quién pedir un código (CONTACT_NAME, CONTACT_WHATSAPP, CONTACT_EMAIL). None si no hay datos."""
+    wa = re.sub(r"\D", "", os.environ.get("CONTACT_WHATSAPP", ""))
+    email = os.environ.get("CONTACT_EMAIL", "").strip()
+    if "@" not in email:
+        email = ""
+    if not wa and not email:
+        return None
+    return {"name": os.environ.get("CONTACT_NAME", "").strip(), "whatsapp": wa, "email": email}
 
 
 @app.route("/api/access", methods=["POST"])

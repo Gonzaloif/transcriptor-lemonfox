@@ -116,6 +116,7 @@ pre::-webkit-scrollbar{width:6px}pre::-webkit-scrollbar-track{background:transpa
 .access-box p{font-size:14px;color:var(--text-dim);line-height:1.5;margin-bottom:16px}
 .text-input{width:100%;padding:12px 14px;font-family:var(--font-display);font-size:16px;background:var(--surface);border:1px solid rgba(51,51,51,0.18);border-radius:8px;color:var(--text);outline:none}
 .text-input:focus{border-color:var(--gold)}
+.access-contact{margin-top:18px;padding-top:16px;border-top:1px solid rgba(51,51,51,0.1);font-size:14px;color:var(--text-dim)}.access-contact:empty{display:none}.access-contact .btn-row{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap}.access-contact a.btn-sm{text-decoration:none;display:inline-block}
 .access-error{color:var(--danger);font-size:13px;margin-top:10px;min-height:18px}
 .usage-line{margin-top:10px;font-size:12px;color:var(--text-faint);text-align:center}
 .usage-line a{color:var(--text-dim);cursor:pointer;text-decoration:underline}
@@ -146,6 +147,7 @@ pre::-webkit-scrollbar{width:6px}pre::-webkit-scrollbar-track{background:transpa
         <button class="btn-primary" type="submit" style="margin-top:12px" id="access-btn">Entrar</button>
       </form>
       <div class="access-error" id="access-error"></div>
+      <div class="access-contact" id="access-contact"></div>
     </div>
   </div>
   <div id="view-main" style="display:none">
@@ -223,6 +225,7 @@ function updateBadge(){const c=getHistory().length;const b=document.getElementBy
 function switchNav(tab){state.currentNav=tab;document.getElementById('nav-transcribe').classList.toggle('active',tab==='transcribe');document.getElementById('nav-history').classList.toggle('active',tab==='history');document.getElementById('view-transcribe').style.display=tab==='transcribe'?'':'none';document.getElementById('view-history').style.display=tab==='history'?'':'none';if(tab==='history')renderHistory()}
 function switchSource(src){state.source=src;document.getElementById('src-file').classList.toggle('active',src==='file');document.getElementById('src-youtube').classList.toggle('active',src==='youtube');document.getElementById('source-file').style.display=src==='file'?'':'none';document.getElementById('source-youtube').style.display=src==='youtube'?'':'none'}
 function authHeaders(h){h=h||{};if(state.code)h['X-Access-Code']=state.code;return h}
+function renderContact(c){const el=document.getElementById('access-contact');if(!c||(!c.whatsapp&&!c.email)){el.innerHTML='';return}const msg='Hola'+(c.name?' '+c.name:'')+', ¿me puedes dar un código para el transcriptor?';let h='<p>¿No tienes código? Pídeselo'+(c.name?' a '+esc(c.name):'')+'.</p><div class="btn-row">';if(c.whatsapp)h+='<a class="btn-sm" href="https://wa.me/'+encodeURIComponent(c.whatsapp)+'?text='+encodeURIComponent(msg)+'" target="_blank" rel="noopener">💬 Pedir por WhatsApp</a>';if(c.email)h+='<a class="btn-sm" href="mailto:'+encodeURIComponent(c.email).replace('%40','@')+'?subject='+encodeURIComponent('Código para el transcriptor')+'&body='+encodeURIComponent(msg)+'">✉️ Pedir por correo</a>';h+='</div>';el.innerHTML=h}
 function showView(v){document.getElementById('view-access').style.display=v==='access'?'':'none';document.getElementById('view-main').style.display=v==='main'?'':'none'}
 function fmtHours(h){if(h==null)return'';if(h>0&&h<1/60)return'menos de 1 min';if(h<1)return Math.round(h*60)+' min';return(Math.round(h*10)/10).toString().replace('.',',')+' h'}
 function renderUsage(){const el=document.getElementById('usage-line');const a=state.access;if(!a||!state.accessRequired){el.innerHTML='';return}let t='Código: '+esc(a.label);if(a.limit_hours)t+=' · usado este mes: '+fmtHours(a.used_hours)+' de '+fmtHours(a.limit_hours);t+=' · <a onclick="forgetCode()">cambiar código</a>';el.innerHTML=t}
@@ -233,6 +236,7 @@ async function submitCode(){const v=document.getElementById('access-code').value
 async function checkStatus(){let st=null;try{const r=await fetch('/api/status');st=await r.json();state.ready=st.ready}catch(e){state.ready=false}
 document.getElementById('status-banner').innerHTML=state.ready?'':'<div class="error-banner">El servicio no está disponible en este momento.</div>';
 state.accessRequired=!!(st&&st.access_required);state.features=(st&&st.features)||{};document.getElementById('src-youtube').style.display=state.features.youtube===false?'none':'';
+renderContact(st&&st.contact);
 if(!state.accessRequired){showView('main');return}
 if(!state.code){needCode('');return}
 try{const r=await fetch('/api/access',{method:'POST',headers:authHeaders()});if(r.status===401){localStorage.removeItem('tfx_code');state.code='';needCode('El código guardado ya no es válido. Escribe el nuevo.');return}if(r.ok){state.access=await r.json()}}catch(e){}
